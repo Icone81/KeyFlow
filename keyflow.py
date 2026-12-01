@@ -64,7 +64,7 @@ SETTINGS_FILE = os.path.join(BASE_DIR, "keyflow_settings.json")
 APP_TITLE = "KeyFlow"
 AUTOSTART_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
 AUTOSTART_NAME = "KeyFlow"
-MOUSE_BUTTONS = ("left", "right", "middle")
+MOUSE_BUTTONS = ("left", "middle", "right")
 
 STEP_LABELS = {
     "key": "Key press",
@@ -72,6 +72,8 @@ STEP_LABELS = {
     "move_click": "Move and click",
     "move": "Move mouse",
     "only_click": "Click at current position",
+    "mouse_down": "Mouse button down",
+    "mouse_up": "Mouse button up",
     "wait": "Wait",
 }
 STEP_KINDS = tuple(STEP_LABELS)
@@ -942,11 +944,11 @@ def normalize_step(step):
             if not keys or any(not is_valid_key_name(k) for k in keys):
                 raise ValueError
             return {"type": "combo", "keys": keys}
-        if kind in ("move_click", "move", "only_click"):
+        if kind in ("move_click", "move", "only_click", "mouse_down", "mouse_up"):
             result = {"type": kind}
-            if kind != "only_click":
+            if kind in ("move_click", "move"):
                 result["x"], result["y"] = int(step["x"]), int(step["y"])
-            if kind != "move":
+            if kind in ("move_click", "only_click", "mouse_down", "mouse_up"):
                 button = step.get("button", "left")
                 if button not in MOUSE_BUTTONS:
                     raise ValueError
@@ -996,6 +998,8 @@ def step_summary(step):
     if kind == "move":
         return STEP_LABELS[kind], f"X={step['x']}, Y={step['y']}"
     if kind == "only_click":
+        return STEP_LABELS[kind], f"{step.get('button', 'left')} button"
+    if kind in ("mouse_down", "mouse_up"):
         return STEP_LABELS[kind], f"{step.get('button', 'left')} button"
     if kind == "wait":
         if step.get("random"):
@@ -1243,7 +1247,7 @@ class StepDialog(ThemedToplevel):
                 row=0, column=1, pady=4)
             ttk.Label(self.fields, text="Example: ctrl, shift, s", style="Muted.TLabel").grid(
                 row=1, column=1, sticky="w")
-        elif kind in ("move_click", "move", "only_click"):
+        elif kind in ("move_click", "move", "only_click", "mouse_down", "mouse_up"):
             if kind in ("move_click", "move"):
                 ttk.Label(self.fields, text="X").grid(row=0, column=0, sticky="w", **pad)
                 ttk.Entry(self.fields, textvariable=self.x_var, width=10).grid(
@@ -1259,7 +1263,7 @@ class StepDialog(ThemedToplevel):
                     self.fields, text="Press GRAB to capture the coordinates",
                     style="Muted.TLabel", wraplength=wrap, justify="left")
                 self.capture_label.grid(row=3, column=0, columnspan=2, sticky="w")
-            if kind in ("move_click", "only_click"):
+            if kind in ("move_click", "only_click", "mouse_down", "mouse_up"):
                 row = 4 if kind == "move_click" else 0
                 ttk.Label(self.fields, text="Mouse button").grid(
                     row=row, column=0, sticky="w", **pad)
@@ -1455,6 +1459,8 @@ class StepDialog(ThemedToplevel):
                 self.result = {"type": "move", "x": x, "y": y}
             elif kind == "only_click":
                 self.result = {"type": "only_click", "button": self.button_var.get()}
+            elif kind in ("mouse_down", "mouse_up"):
+                self.result = {"type": kind, "button": self.button_var.get()}
             elif kind == "wait":
                 if self.random_var.get():
                     low = self._parse_seconds(self.min_var.get(), "minimum")
@@ -2381,6 +2387,10 @@ class KeyFlowApp:
             pydirectinput.moveTo(int(step["x"]), int(step["y"]))
         elif kind == "only_click":
             pydirectinput.click(button=step.get("button", "left"))
+        elif kind == "mouse_down":
+            pydirectinput.mouseDown(button=step.get("button", "left"))
+        elif kind == "mouse_up":
+            pydirectinput.mouseUp(button=step.get("button", "left"))
 
     def execute_steps(self, steps, loop=False, hotkey=None):
         """Worker thread: run the steps once, or repeatedly while looping."""
